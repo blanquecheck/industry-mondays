@@ -120,7 +120,7 @@ test('if the Settings tab is missing, the script falls back to the automatic dat
 
 
 // ---------- Weekly lineup reveal ----------
-// Lineups row: Event date, Theme, Background, Accent, Text, Role 1, Name 1, … Role 4, Name 4, Reveal override.
+// Lineups row: Event date, Theme, Background, Accent, Text, Role 1, Name 1, … Role 4, Name 4, Reveal override, Edition.
 const ROW_FOUR = ['2026-11-30', 'red-gold', '', '', '', 'HOST', 'Test Host One', 'DJ', 'Test DJ Two',
   'DJ', 'Test DJ With A Very Long Stage Name', 'SPECIAL GUEST', 'Test Guest Four', ''];
 const event = (env, q = {}) => env.ctx.doGet({ parameter: { action: 'event', ...q } });
@@ -181,11 +181,46 @@ test('reveal: a row with 0 names → theme only; a reveal override moves the loc
   const zero = makeEnv({ now: '2026-11-25T17:00:00Z', lineups: [['2026-11-30', 'neon-green', '', '', '', '', '', '', '', '', '', '', '', '']] });
   const z = event(zero);
   assert.equal(z.theme.name, 'neon-green'); assert.equal(z.lineup.length, 0);
+  assert.equal(z.edition, '');
   const moved = makeEnv({ now: '2026-11-25T17:00:00Z', lineups: [[...ROW_FOUR.slice(0, 13), '2026-11-25 18:00']] });
   assert.equal(event(moved).phase, 'locked');
   assert.equal(event(moved).revealAt, '2026-11-25T23:00:00.000Z');
+  assert.equal(moved.rsvp('ana@example.com').message, 'RSVP opens Wednesday 6PM ET');
   moved.setNow('2026-11-25T23:00:00Z');
   assert.equal(event(moved).lineup.length, 4);
+});
+
+test('reveal: Saturday override copy, edition on lock and in email, and a later week is unaffected', () => {
+  const env = makeEnv({
+    now: '2026-12-03T17:30:00Z',   // Thu Dec 3, after the default Wed reveal
+    lineups: [
+      ['2026-12-07', 'all-white', '#F6F4EF', '#CA3E2E', '#141414', '', '', '', '', '', '', '', '', '2026-12-05 12:00', 'ART BASEL EDITION'],
+      ['2026-12-14', 'classic', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+    ],
+  });
+  const got = event(env);
+  assert.equal(got.phase, 'locked');
+  assert.equal(got.revealAt, '2026-12-05T17:00:00.000Z');
+  assert.equal(got.edition, 'ART BASEL EDITION');
+  assert.equal(got.lineup.length, 0);
+  assert.equal(got.theme.accent, '#CA3E2E');
+  const refused = env.rsvp('ana@example.com');
+  assert.deepEqual({ ...refused }, { ok: false, error: 'locked', message: 'RSVP opens Saturday 12PM ET' });
+  env.setNow('2026-12-05T17:00:00Z');
+  const open = event(env);
+  assert.equal(open.phase, 'reveal');
+  assert.equal(open.edition, 'ART BASEL EDITION');
+  const ok = env.rsvp('ana@example.com');
+  assert.equal(ok.ok, true);
+  assert.match(env.sent[0].body, /ART BASEL EDITION/);
+  assert.match(env.sent[0].htmlBody, /ART BASEL EDITION/);
+  env.setNow('2026-12-08T15:00:00Z');   // Tue Dec 8, after Dec 7's night: now showing Dec 14
+  const next = event(env);
+  assert.equal(next.event.date, '2026-12-14');
+  assert.equal(next.edition, '');
+  assert.equal(next.phase, 'locked');
+  assert.equal(next.revealAt, '2026-12-09T17:00:00.000Z');   // default Wed 12PM ET
+  assert.equal(env.rsvp('bea@example.com').message, 'RSVP opens Wednesday 12PM ET');
 });
 
 test('reveal: skip week keeps the old behaviour (no lock, RSVP for the Monday after)', () => {

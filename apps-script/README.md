@@ -44,19 +44,22 @@ Columns are found by their header text, so keep those header names as they are.
 
 ## Weekly lineup reveal
 
-- **Lineups tab** (`setup` creates it): `Event date | Theme | Background | Accent | Text | Role 1 | Name 1 | … |
-  Role 4 | Name 4 | Reveal override`, one row per event date. Steps for the owner are in the repo's README.
+- **Lineups tab** (`setup` creates it, and adds any missing headers such as **Edition**): `Event date | Theme |
+  Background | Accent | Text | Role 1 | Name 1 | … | Role 4 | Name 4 | Reveal override | Edition`, one row per
+  event date. Steps for the owner are in the repo's README.
   It's its own tab rather than more rows on Settings, because Settings is one value per row and a lineup is a
   table with one row per week.
 - **Locked** from the rollover (Tue 3:00 AM ET) until the reveal (the Wednesday before the event, 12:00 PM ET, or
   the row's Reveal override). While locked, `doPost` refuses RSVPs with
-  `{ ok: false, error: 'locked', message: 'RSVP opens Wednesday 12PM ET' }`, so the hidden form can't be bypassed.
+  `{ ok: false, error: 'locked', message: 'RSVP opens Wednesday 12PM ET' }` (the day and time follow the actual
+  reveal, including an override), so the hidden form can't be bypassed.
 - `GET ?action=event` returns `phase` (`locked` / `reveal` / `skip`), `revealAt` (the instant, for the countdown),
-  the week's `theme` (colours only; allowed during the countdown), and `lineup` names **only** when the server's
+  the week's `theme` (colours only; allowed during the countdown), `edition` (an optional tag, allowed during the
+  countdown; blank when the row has none), and `lineup` names **only** when the server's
   Miami time is past the reveal, or with a valid preview key.
-- **Preview before noon:** edit the key inside `setPreviewKey` (8+ characters), run it once, then open
+- **Preview before the reveal:** edit the key inside `setPreviewKey` (8+ characters), run it once, then open
   `https://industrymondays.com/?preview=reveal&key=<key>`. The key is stored in Script Properties, not in the site.
-- Confirmation and reminder emails are unchanged.
+- Confirmation and reminder emails include the edition tag when that event's Lineups row has one.
 
 ## Paste and redeploy
 
