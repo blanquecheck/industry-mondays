@@ -179,6 +179,18 @@ test('Reveal: a per-week reveal override moves it (several formats)', () => {
 test('Reveal: skip week → no countdown, no reveal (existing skip behaviour)', () => {
   assert.deepEqual({ ...phase('2026-11-24T08:00:00Z', { skip: 'Yes' }) }, { phase: 'skip', revealKey: '' });
 });
+test('Reveal label follows the key: default Wednesday, an override Saturday, half-hours, empty → Wednesday', () => {
+  assert.equal(site.revealLabel('2026-12-02 12:00'), 'Wed 12PM ET');
+  assert.equal(site.revealLabel('2026-12-02 12:00', true), 'Wednesday 12PM ET');
+  assert.equal(site.revealLabel('2026-12-05 12:00'), 'Sat 12PM ET');
+  assert.equal(site.revealLabel('2026-12-05 12:00', true), 'Saturday 12PM ET');
+  assert.equal(site.revealLabel('2026-12-05 18:30'), 'Sat 6:30PM ET');
+  assert.equal(site.revealLabel('2026-12-09 12:00'), 'Wed 12PM ET');   // default reveal for Mon Dec 14
+  assert.equal(site.revealLabel(''), 'Wed 12PM ET');
+  assert.equal(gsCtx.imRevealLabel_('2026-12-05 12:00', true), 'Saturday 12PM ET');
+  assert.equal(gsCtx.imRevealLabel_('2026-12-02 12:00', true), 'Wednesday 12PM ET');
+  assert.equal(site.revealLabel('2026-12-05 12:00', true), gsCtx.imRevealLabel_('2026-12-05 12:00', true));
+});
 test('Reveal: an override date (Friday) reveals the Wednesday before it', () => {
   assert.equal(phase('2026-11-25T16:00:00Z', { overrideDate: '2026-11-27' }).revealKey, '2026-11-25 12:00');
 });
