@@ -50,7 +50,7 @@ var SETTINGS_ROWS = [
 // Lineups tab: one row per event date, filled ahead of time. Names are sent to the site only after the reveal.
 var LINEUPS_TAB = 'Lineups';
 var LINEUP_HEADERS = ['Event date', 'Theme', 'Background', 'Accent', 'Text',
-  'Role 1', 'Name 1', 'Role 2', 'Name 2', 'Role 3', 'Name 3', 'Role 4', 'Name 4', 'Reveal override'];
+  'Role 1', 'Name 1', 'Role 2', 'Name 2', 'Role 3', 'Name 3', 'Role 4', 'Name 4', 'Reveal override', 'Edition'];
 var DOOR_URL = 'https://industrymondays.com/door/#';   // the QR opens this page with the guest's code
 var SITE = 'https://industrymondays.com/';
 
@@ -71,12 +71,22 @@ function setup() {
 function setupLineups_(ss) {
   var sh = ss.getSheetByName(LINEUPS_TAB) || ss.insertSheet(LINEUPS_TAB);
   if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, LINEUP_HEADERS.length).setValues([LINEUP_HEADERS]).setFontWeight('bold');
+  var head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+  var have = {};
+  head.forEach(function (h, i) { var t = String(h).trim(); if (t) have[t] = i + 1; });
+  var missing = LINEUP_HEADERS.filter(function (h) { return !have[h]; });
+  if (missing.length) {
+    var used = 0;
+    head.forEach(function (h, i) { if (String(h).trim()) used = i + 1; });
+    sh.getRange(1, used + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    missing.forEach(function (h, i) { have[h] = used + 1 + i; });
+  }
   sh.setFrozenRows(1);
   var n = Math.max(sh.getMaxRows() - 1, 1);
-  sh.getRange(2, 1, n, 1).setNumberFormat('yyyy-mm-dd');
-  sh.getRange(2, 2, n, 1).setDataValidation(SpreadsheetApp.newDataValidation()
+  if (have['Event date']) sh.getRange(2, have['Event date'], n, 1).setNumberFormat('yyyy-mm-dd');
+  if (have['Theme']) sh.getRange(2, have['Theme'], n, 1).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(Object.keys(IM_THEMES), true).setAllowInvalid(false).build());
-  sh.getRange(2, 14, n, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+  if (have['Reveal override']) sh.getRange(2, have['Reveal override'], n, 1).setNumberFormat('yyyy-mm-dd hh:mm');
 }
 
 // The Lineups row for an event date → { theme, lineup, revealOverride } (raw), or null when there is no row.
@@ -95,7 +105,8 @@ function readLineup_(ymd) {
     return {
       theme: imResolveTheme_(get('Theme'), { background: get('Background'), accent: get('Accent'), text: get('Text') }),
       lineup: imNormalizeLineup_(names),
-      revealOverride: ro instanceof Date ? Utilities.formatDate(ro, IM_TZ, 'yyyy-MM-dd HH:mm') : ro
+      revealOverride: ro instanceof Date ? Utilities.formatDate(ro, IM_TZ, 'yyyy-MM-dd HH:mm') : ro,
+      edition: String(get('Edition') || '').trim().slice(0, 48)
     };
   }
   return null;
@@ -248,7 +259,7 @@ function imResolveEvent_(ny, raw) {
   };
 }
 
-// ---- Weekly lineup reveal: LOCKED (countdown) from the rollover until Wednesday 12:00 PM ET, then REVEAL. ----
+// ---- Weekly lineup reveal: LOCKED (countdown) from the rollover until the reveal, then REVEAL. ----
 // Reveal time is the Wednesday before the event date at 12:00 PM Miami time, unless a lineup row sets its own.
 function imNowKey_(ny) { return imYmd_(ny.y, ny.m, ny.d) + ' ' + imPad_(ny.hh) + ':' + imPad_(ny.mi); }
 function imDefaultRevealKey_(ymd) { var wd = imWeekday_(ymd); return imAddDays_(ymd, -((((wd - 3) % 7) + 7) % 7 || 7)) + ' 12:00'; }
@@ -267,6 +278,18 @@ function imPhase_(ny, ev, revealOverride) {
   if (ev.skipped) return { phase: 'skip', revealKey: '' };
   var key = imNormalizeDateTime_(revealOverride) || imDefaultRevealKey_(ev.date);
   return { phase: imNowKey_(ny) < key ? 'locked' : 'reveal', revealKey: key };
+}
+
+// 'YYYY-MM-DD HH:mm' → 'Wed 12PM ET' (short) or 'Wednesday 12PM ET' (long). Follows a reveal override when set.
+function imRevealLabel_(key, long) {
+  var s = imNormalizeDateTime_(key);
+  if (!s) return long ? 'Wednesday 12PM ET' : 'Wed 12PM ET';
+  var ymd = s.slice(0, 10), h = +s.slice(11, 13), mi = +s.slice(14, 16);
+  var ap = h >= 12 ? 'PM' : 'AM';
+  var h12 = h % 12 || 12;
+  var time = mi ? h12 + ':' + imPad_(mi) + ap : h12 + ap;
+  var day = IM_DAYS[imWeekday_(ymd)];
+  return (long ? day : day.slice(0, 3)) + ' ' + time + ' ET';
 }
 
 // Flyer themes. Colour overrides are hex; any colour that would be hard to read on the background is replaced.
@@ -356,7 +379,7 @@ function doPost(e) {
     if (phone.length < 10 || phone.length > 15) return json_({ ok: false, error: 'phone' });
 
     var state = currentState_(), ev = state.ev;         // RSVPs are for ev.rsvpDate (the Monday after a skip)
-    if (state.phase === 'locked') return json_({ ok: false, error: 'locked', message: 'RSVP opens Wednesday 12PM ET' });
+    if (state.phase === 'locked') return json_({ ok: false, error: 'locked', message: 'RSVP opens ' + imRevealLabel_(state.revealKey, true) });
     lock.waitLock(10000);
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB);
     if (!sh) { setup(); sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB); }
@@ -417,6 +440,7 @@ function doGet(e) {
       preview: preview,
       revealAt: st.revealAt ? st.revealAt.toISOString() : null,
       theme: st.row ? st.row.theme : null,
+      edition: st.row && st.row.edition ? st.row.edition : '',
       lineup: open && st.row ? st.row.lineup : []
     });
   }
@@ -428,6 +452,8 @@ function doGet(e) {
 function eventInfo_(ev, ymd) {
   var s = ev.settings, date = ymd || ev.rsvpDate, end = imAddDays_(date, 1);
   var where = s.venue + ', ' + s.address;
+  var edition = '';
+  try { var row = readLineup_(date); if (row && row.edition) edition = row.edition; } catch (x) {}
   return {
     name: 'Industry Mondays',
     presenter: 'The Industry Mixer',
@@ -437,6 +463,7 @@ function eventInfo_(ev, ymd) {
     venue: s.venue,
     address: s.address,
     note: s.note,
+    edition: edition,
     maps: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where),
     site: SITE,
     // Google Calendar link in Miami time: that date 9 PM to 3 AM the next day (ctz keeps it right across DST).
@@ -533,7 +560,7 @@ function emailText_(first, code, E, kind) {
   var intro = kind === 'remind'
     ? "It's tonight: " + E.name + ' at ' + E.venue + '.'
     : "You're on the list for " + E.name + ' at ' + E.venue + '.';
-  return 'Hi ' + first + ',\n\n' + intro + '\n\n' +
+  return 'Hi ' + first + ',\n\n' + (E.edition ? E.edition + '\n\n' : '') + intro + '\n\n' +
     'Your check-in code: ' + code + '\nShow the QR code in this email (or this code) at the door.\n\n' +
     E.date + ' · ' + E.time + '\n' + E.venue + ', ' + E.address + '\n' + (E.note ? '\n' + E.note + '\n' : '') + '\n' +
     'Happy hour is free with your RSVP.\n\n' +
@@ -554,6 +581,7 @@ function emailHtml_(first, code, E, kind) {
   '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#1C0B27;border:1px solid #6B2C5C;border-radius:20px;">' +
   '<tr><td style="padding:36px 32px 8px;">' +
     '<p style="margin:0;' + mono + 'font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#FF6BD0;">' + esc(E.presenter) + ' presents</p>' +
+    (E.edition ? '<p style="margin:16px 0 0;' + mono + 'font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#FF6BD0;">' + esc(E.edition) + '</p>' : '') +
     '<h1 style="margin:14px 0 0;' + sans + 'font-weight:900;font-size:40px;line-height:0.95;text-transform:uppercase;color:#F4EEE3;">Industry<br>Mondays</h1>' +
   '</td></tr>' +
   '<tr><td style="padding:24px 32px 0;">' +

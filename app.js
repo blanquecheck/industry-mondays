@@ -48,14 +48,34 @@
   }
 
   // ---------- Weekly lock and lineup reveal ----------
-  // LOCKED (Tue 3 AM → Wed 12 PM ET): a full-screen countdown only; the server also refuses RSVPs.
-  // REVEAL (Wed 12 PM → Tue 3 AM): the full site in that week's flyer theme, with the lineup when there is one.
+  // LOCKED (Tue 3 AM → the reveal time): a full-screen countdown only; the server also refuses RSVPs.
+  // REVEAL (reveal time → Tue 3 AM): the full site in that week's flyer theme, with the lineup when there is one.
+  // Reveal copy (lock note, preview pill, RSVP refusal) follows the server's revealAt, defaulting to Wed 12PM ET.
   // The page holds no lineup data: names arrive from the Apps Script web app only once the server says it's time.
   const root = document.documentElement;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const previewQs = q.get('preview') === 'reveal' && q.get('key') ? `&preview=reveal&key=${encodeURIComponent(q.get('key'))}` : '';
   let clockSkew = 0;                    // server time − device time, so the countdown follows the server
   let lock = null;                      // { revealAt: Date, theme } while counting down
+  let lastRevealKey = '';               // Miami wall-clock key for lock / RSVP copy
+
+  function revealKeyFromInstant(d) {
+    if (!d || !window.IMEvent) return '';
+    const p = IMEvent.nyParts(d), pad = n => (n < 10 ? '0' : '') + n;
+    return p.y + '-' + pad(p.m) + '-' + pad(p.d) + ' ' + pad(p.hh) + ':' + pad(p.mi);
+  }
+  function setRevealCopy(key) {
+    lastRevealKey = key || lastRevealKey;
+    const short = window.IMEvent ? IMEvent.revealLabel(lastRevealKey) : 'Wed 12PM ET';
+    const note = document.getElementById('lock-note');
+    if (note) note.textContent = 'Lineup drops ' + short;
+    document.querySelectorAll('[data-im="preview"]').forEach(el => { el.textContent = 'Preview · not public until ' + short; });
+  }
+  function renderEdition(text) {
+    const v = String(text || '').trim();
+    document.querySelectorAll('[data-im="edition"]').forEach(el => { el.textContent = v; el.hidden = !v; });
+  }
+
 
   const hexRgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
   const rgbHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -139,9 +159,11 @@
     if (left <= 0) { lock.done = true; reachZero(); ticking = false; return; }
     if (reduceMotion) setTimeout(tick, 1000); else requestAnimationFrame(tick);
   }
-  function startLock(revealAt, theme) {
+  function startLock(revealAt, theme, edition) {
     lock = { revealAt: revealAt.getTime(), theme: theme || null };
     root.setAttribute('data-phase', 'locked');
+    setRevealCopy(revealKeyFromInstant(revealAt));
+    renderEdition(edition);
     if (!ticking) { ticking = true; tick(); }
   }
 
@@ -164,6 +186,8 @@
     lock = null;
     applyTheme(res && res.theme);
     renderLineup(res ? res.lineup : []);
+    renderEdition(res && res.edition);
+    if (res && res.revealAt) setRevealCopy(revealKeyFromInstant(new Date(res.revealAt)));
     document.querySelectorAll('[data-im="preview"]').forEach(el => { el.hidden = !(res && res.preview); });
     const panel = $('lock');
     if (wasLocked && panel && !reduceMotion) {
@@ -194,7 +218,7 @@
       if (res.now && !isNaN(Date.parse(res.now))) clockSkew = Date.parse(res.now) - Date.now();
       render(IMEvent.resolve(now, settings));
     }
-    if (res.phase === 'locked' && res.revealAt) startLock(new Date(res.revealAt), res.theme);
+    if (res.phase === 'locked' && res.revealAt) startLock(new Date(res.revealAt), res.theme, res.edition);
     else reveal(res);
   }
 
@@ -282,7 +306,7 @@
         result = await res.json();
       }
       if (!result.ok) {
-        if (result.error === 'locked') { status(result.message || 'RSVP opens Wednesday 12PM ET', true); return; }
+        if (result.error === 'locked') { status(result.message || ('RSVP opens ' + (window.IMEvent ? IMEvent.revealLabel(lastRevealKey, true) : 'Wednesday 12PM ET')), true); return; }
         if (checks[result.error]) { showError(result.error, checks[result.error]('')); $(result.error).focus(); }
         else status('That didn’t go through. Try again in a moment.', true);
         return;

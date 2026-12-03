@@ -73,7 +73,7 @@
     };
   }
 
-  // ---- Weekly lineup reveal: LOCKED (countdown) from the rollover until Wednesday 12:00 PM ET, then REVEAL. ----
+  // ---- Weekly lineup reveal: LOCKED (countdown) from the rollover until the reveal, then REVEAL. ----
   // Reveal time is the Wednesday before the event date at 12:00 PM Miami time, unless a lineup row sets its own.
   function imNowKey_(ny) { return imYmd_(ny.y, ny.m, ny.d) + ' ' + imPad_(ny.hh) + ':' + imPad_(ny.mi); }
   function imDefaultRevealKey_(ymd) { var wd = imWeekday_(ymd); return imAddDays_(ymd, -((((wd - 3) % 7) + 7) % 7 || 7)) + ' 12:00'; }
@@ -92,6 +92,18 @@
     if (ev.skipped) return { phase: 'skip', revealKey: '' };
     var key = imNormalizeDateTime_(revealOverride) || imDefaultRevealKey_(ev.date);
     return { phase: imNowKey_(ny) < key ? 'locked' : 'reveal', revealKey: key };
+  }
+
+  // 'YYYY-MM-DD HH:mm' → 'Wed 12PM ET' (short) or 'Wednesday 12PM ET' (long). Follows a reveal override when set.
+  function imRevealLabel_(key, long) {
+    var s = imNormalizeDateTime_(key);
+    if (!s) return long ? 'Wednesday 12PM ET' : 'Wed 12PM ET';
+    var ymd = s.slice(0, 10), h = +s.slice(11, 13), mi = +s.slice(14, 16);
+    var ap = h >= 12 ? 'PM' : 'AM';
+    var h12 = h % 12 || 12;
+    var time = mi ? h12 + ':' + imPad_(mi) + ap : h12 + ap;
+    var day = IM_DAYS[imWeekday_(ymd)];
+    return (long ? day : day.slice(0, 3)) + ' ' + time + ' ET';
   }
 
   // Flyer themes. Colour overrides are hex; any colour that would be hard to read on the background is replaced.
@@ -154,7 +166,7 @@
     resolveParts: imResolveEvent_, normalizeSettings: imNormalizeSettings_, label: imLabel_,
     // Lineup reveal
     phase: function (date, ev, revealOverride) { return imPhase_(nyParts(date || new Date()), ev, revealOverride); },
-    phaseParts: imPhase_, theme: imResolveTheme_, themes: IM_THEMES, lineup: imNormalizeLineup_, contrast: imContrast_,
+    phaseParts: imPhase_, revealLabel: imRevealLabel_, theme: imResolveTheme_, themes: IM_THEMES, lineup: imNormalizeLineup_, contrast: imContrast_,
     // Miami wall-clock 'YYYY-MM-DD HH:mm' → the real instant (DST-safe: tries both offsets).
     instant: function (key) {
       var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(key || '');
