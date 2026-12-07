@@ -12,8 +12,8 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/Archivo-100-900.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=20261207b">
-<script src="event-date.js?v=20261207b"></script>
+<link rel="stylesheet" href="styles.css?v=20261207c">
+<script src="event-date.js?v=20261207c"></script>
 <script>
   // Phase and theme before the first paint. The sheet's colours arrive over the network; the stylesheet's
   // own colours are Classic, so a reveal must not paint those and then swap. A theme saved for this same
@@ -26,7 +26,7 @@
     try { _saved = JSON.parse(localStorage.getItem('im_theme_v1') || 'null'); } catch (e2) {}
     var _fp = IMEvent.firstPaint(_saved, _ev.date, _ph.phase);
     if (_fp.mode === 'cached') {
-      IMEvent.paintTheme(_root, _fp.theme);
+      IMEvent.paintTheme(_root, _fp.theme || IMEvent.theme('classic'));
       _root.setAttribute('data-theme-cached', '1');
       var _meta = document.getElementById('theme-color');
       if (_meta) _meta.content = (_fp.theme && _fp.theme.bg) || '#12061A';
@@ -200,6 +200,6 @@
 </footer>
 
 <script src="config.js?v=20261203"></script>
-<script src="app.js?v=20261207b"></script>
+<script src="app.js?v=20261207c"></script>
 </body>
 </html>

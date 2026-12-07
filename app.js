@@ -18,7 +18,7 @@
   function readTheme() { try { return JSON.parse(localStorage.getItem(THEME_KEY) || 'null'); } catch (e) { return null; } }
   function rememberTheme(date, theme) {
     if (!date) return;
-    const t = theme && theme.name && theme.name !== 'classic'
+    const t = theme && theme.bg
       ? { name: theme.name, bg: theme.bg, accent: theme.accent, text: theme.text, second: theme.second }
       : null;
     try { localStorage.setItem(THEME_KEY, JSON.stringify({ date: date, theme: t })); } catch (e) {}
@@ -91,22 +91,18 @@
   const mix = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v + (y[i] - v) * t)); };
   const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`; };
 
-  // Luminance map for a light theme whose accent is a real colour (Art Basel #CA3E2E on all-white).
-  // Stops: near-black, graphite, the accent, then a warm light of that accent (terracotta → copper).
-  // The same curve is applied to every video frame, so the shapes stay the sculpture's own.
-  function buildSculptureLut(accent) {
-    const a = hexRgb(accent);
-    const toward = (hex, t) => hexRgb(hex).map((v, i) => Math.round(v + (a[i] - v) * t));
-    const lighten = (hex, t) => a.map((v, i) => Math.round(v + (hexRgb(hex)[i] - v) * t));
-    // Darks stay neutral graphite. The accent enters on the lit edges; the hottest edge is a warm light of it.
+  // Luminance map from the one palette (event-date.js). Same curve on every frame, so the shapes stay.
+  function buildSculptureLut(pal) {
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+    const between = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+    const hi = rgb(pal.highlight), hot = rgb(pal.hot);
     const stops = [
-      [0.00, hexRgb('#090908')],
-      [0.20, hexRgb('#222120')],
-      [0.40, hexRgb('#3A3836')],
-      [0.58, toward('#4A4744', 0.45)],
-      [0.74, a.slice()],
-      [0.88, lighten('#FFBA78', 0.58)],
-      [1.00, lighten('#FFDCB4', 0.78)],
+      [0.00, rgb(pal.shadow)],
+      [0.22, rgb(pal.body)],
+      [0.46, rgb(pal.lift)],
+      [0.68, hi],
+      [0.86, between(hi, hot, 0.55)],
+      [1.00, hot],
     ];
     const lut = new Uint8Array(256 * 3);
     for (let i = 0; i < 256; i++) {
@@ -126,12 +122,12 @@
     return lut;
   }
 
-  // Draws the mapped sculpture over the video. Until the first real frame, the CSS wash (both tints = accent)
-  // is showing, so the hero is never the preset's green. Other themes never start this.
-  let sculptureAccent = null, sculptureRaf = 0, sculptureCanvas = null, sculptureCtx = null;
+  // Draws the mapped sculpture over the video and the poster. Until the first real frame, the CSS wash
+  // (highlight → hot) covers the raw file so no theme shows the baked pink/teal chrome.
+  let sculptureKey = '', sculptureRaf = 0, sculptureCanvas = null, sculptureCtx = null;
   let sculptureLut = null, sculptureShown = false, sculptureTime = -1, sculpturePoster = null;
   function stopSculpture() {
-    sculptureAccent = null;
+    sculptureKey = '';
     if (sculptureRaf) cancelAnimationFrame(sculptureRaf);
     sculptureRaf = 0;
     if (sculptureCanvas) sculptureCanvas.remove();
@@ -164,7 +160,7 @@
     if (!sculptureShown) { sculptureShown = true; root.setAttribute('data-sculpture', 'map'); sculptureCanvas.hidden = false; }
   }
   function tickSculpture() {
-    if (!sculptureAccent) return;
+    if (!sculptureKey) return;
     sculptureRaf = requestAnimationFrame(tickSculpture);
     const video = document.querySelector('video.loop');
     if (!video || !sculptureCtx) return;
@@ -175,15 +171,17 @@
     // A not-yet-decoded video frame is black. The poster is the same sculpture, so use it until a real frame lands.
     if (!sculptureShown && sculpturePoster && sculpturePoster.naturalWidth) paintSculpture(sculpturePoster);
   }
-  function syncSculpture(accent) {
-    if (accent === sculptureAccent) return;
+  function syncSculpture(theme) {
+    const pal = theme && IMEvent.sculpturePalette ? IMEvent.sculpturePalette(theme) : null;
+    const key = paletteKey(theme);
+    if (key === sculptureKey) return;
     stopSculpture();
-    if (!accent) return;
+    if (!pal) return;
     const video = document.querySelector('video.loop');
     const media = document.querySelector('.hero-media');
     if (!video || !media) return;
-    sculptureAccent = accent;
-    sculptureLut = buildSculptureLut(accent);
+    sculptureKey = key;
+    sculptureLut = buildSculptureLut(pal);
     sculptureCanvas = document.createElement('canvas');
     sculptureCanvas.className = 'sculpture-map';
     sculptureCanvas.hidden = true;
@@ -197,22 +195,25 @@
     }
     // If a frame never arrives, show the accent wash rather than an empty well.
     setTimeout(() => {
-      if (sculptureAccent === accent && !sculptureShown && root.getAttribute('data-sculpture') === 'lut') root.removeAttribute('data-sculpture');
+      if (sculptureKey === key && !sculptureShown && root.getAttribute('data-sculpture') === 'lut') root.removeAttribute('data-sculpture');
     }, 2500);
     sculpturePoster = new Image();
-    sculpturePoster.onload = () => { if (sculptureAccent === accent && !sculptureShown) paintSculpture(sculpturePoster); };
+    sculpturePoster.onload = () => { if (sculptureKey === key && !sculptureShown) paintSculpture(sculpturePoster); };
     sculpturePoster.src = video.poster || video.getAttribute('poster') || '';
     sculptureRaf = requestAnimationFrame(tickSculpture);
   }
 
+  function paletteKey(theme) {
+    const pal = theme && IMEvent.sculpturePalette ? IMEvent.sculpturePalette(theme) : null;
+    return pal ? [pal.shadow, pal.body, pal.lift, pal.highlight, pal.hot].join('|') : '';
+  }
   function applyTheme(t) {
-    t = t || IMEvent.theme('classic');
-    // Tokens live in event-date.js so the head script can paint the same colours before the first frame.
-    if (IMEvent.paintTheme) IMEvent.paintTheme(root, t.name === 'classic' ? null : t);
+    t = t && t.bg ? t : IMEvent.theme('classic');
+    const nextKey = paletteKey(t);
+    if (IMEvent.paintTheme) IMEvent.paintTheme(root, t);
+    if (nextKey !== sculptureKey && root.getAttribute('data-sculpture') === 'map') root.setAttribute('data-sculpture', 'lut');
     root.removeAttribute('data-theme-pending');
-    syncSculpture(t.name !== 'classic' && IMEvent.sculptureLut && IMEvent.sculptureLut(t) ? t.accent : null);
-    const meta = document.getElementById('theme-color');
-    if (meta && !IMEvent.paintTheme) meta.content = t.bg;
+    syncSculpture(t);
   }
 
   // Lineup: 1–4 names, each shrunk until it fits its line (wraps only if even the smallest size can't fit).
@@ -245,10 +246,13 @@
     const left = Math.max(0, lock.revealAt - now);
     const w = Math.pow(Math.min(1, Math.max(0, 1 - left / SETTLE_MS)), 1.5);
     const t = lock.theme || IMEvent.theme('classic');
+    const pal = IMEvent.sculpturePalette ? IMEvent.sculpturePalette(t) : null;
     const h = reduceMotion ? 300 : (performance.now() / 1000 * 9) % 360;   // animation time: one slow turn every 40 s
     const hsl = (hue, l) => { const k = n => (n + hue / 30) % 12, a = 0.62 * Math.min(l, 1 - l);
       return rgbHex([0, 8, 4].map(n => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))))); };
-    const target = [t.bg, mix(t.bg, t.accent, 0.55), mix(t.bg, t.second, 0.25)];
+    const target = pal
+      ? [t.bg, mix(t.bg, pal.highlight, 0.55), mix(t.bg, pal.hot, 0.35)]
+      : [t.bg, mix(t.bg, t.accent, 0.55), mix(t.bg, t.second, 0.25)];
     const cycle = [hsl(h, 0.12), hsl(h + 70, 0.30), hsl(h + 150, 0.16)];
     const stops = cycle.map((c, i) => mix(c, target[i], w));
     ['a', 'b', 'c'].forEach((k, i) => root.style.setProperty(`--lock-${k}`, stops[i]));
@@ -345,12 +349,10 @@
       const now = new Date(), ev = IMEvent.resolve(now, known), ph = IMEvent.phase(now, ev);
       render(ev);
       const fp = IMEvent.firstPaint(readTheme(), ev.date, ph.phase);
-      if (ph.phase === 'locked') startLock(IMEvent.instant(ph.revealKey) || now, fp.mode === 'cached' ? fp.theme : null);
-      // Saved Art Basel (or any luminance-map theme): start the sculpture now, don't wait on the sheet.
-      else if (root.getAttribute('data-sculpture') === 'lut') {
-        const accent = getComputedStyle(root).getPropertyValue('--pink').trim();
-        if (accent) syncSculpture(accent);
-      }
+      const savedTheme = fp.mode === 'cached' ? (fp.theme || IMEvent.theme('classic')) : null;
+      if (ph.phase === 'locked') startLock(IMEvent.instant(ph.revealKey) || now, savedTheme);
+      // Saved theme: map the sculpture now, from the same palette, without waiting on the sheet.
+      else if (savedTheme) syncSculpture(savedTheme);
     } catch (e) {}
     fetchEvent().then(res => {
       if (res) apply(res);

@@ -173,7 +173,7 @@ test('reveal: preview key shows names before noon; a wrong or missing key does n
 test('reveal: missing lineup row → normal page data (no theme, no names), RSVP open at noon', () => {
   const env = makeEnv({ now: '2026-11-25T17:00:00Z' });
   const got = event(env);
-  assert.equal(got.phase, 'reveal'); assert.equal(got.theme, null); assert.equal(got.lineup.length, 0);
+  assert.equal(got.phase, 'reveal'); assert.equal(got.theme.name, 'classic'); assert.equal(got.sculpture.highlight, '#FF6BD0'); assert.equal(got.lineup.length, 0);
   assert.equal(env.rsvp('ana@example.com').ok, true);
 });
 

@@ -94,7 +94,7 @@ const visible = (o, sel) => o.page.evaluate((s) => { const el = document.querySe
   check('Reveal uses the week\'s theme (red-gold background)', (await o.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--plum-900').trim())) === '#1C0708');
   check('RSVP form is open after the reveal', await visible(o, '#rsvp-form'));
   const tint = await o.page.evaluate(() => [getComputedStyle(document.querySelector('.hero-media video')).filter, getComputedStyle(document.querySelector('.hero-media'), '::after').mixBlendMode]);
-  check('Reveal recolours the sculpture to the theme', tint[0].includes('grayscale') && tint[1] === 'color', tint.join(' / '));
+  check('Reveal recolours the sculpture from the theme palette', tint[0].includes('grayscale') && (tint[1] === 'color' || (await o.page.evaluate(() => document.documentElement.getAttribute('data-sculpture'))) === 'map'), tint.join(' / '));
   await o.ctx.close();
 }
 
@@ -119,7 +119,7 @@ const visible = (o, sel) => o.page.evaluate((s) => { const el = document.querySe
   const m = await open('missing-row', { at: '2026-11-25T18:00:00Z' });
   await shot(m, '06-missing-lineup-row.png');
   check('Missing lineup row → normal page, date/venue/RSVP, no lineup', !(await visible(m, '.lineup')) && await visible(m, '#rsvp-form') && (await m.page.textContent('[data-im="date"]')) === 'Monday, Nov 30');
-  check('Missing lineup row → classic colours, sculpture untouched', (await m.page.evaluate(() => getComputedStyle(document.querySelector('.hero-media video')).filter)) === 'none');
+  check('Missing lineup row → classic palette on the sculpture', (await m.page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'classic');
   await m.ctx.close();
 }
 
