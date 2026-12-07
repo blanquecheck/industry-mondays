@@ -140,6 +140,37 @@
     return t;
   }
 
+  // One sculpture palette for every theme, including Classic and sheet colour overrides.
+  // Highlight is the accent when it actually has a hue; otherwise the second colour (all-white's near-black accent).
+  // On a dark theme the brightest edge takes the second colour. On a light theme it stays a light of the accent,
+  // so a custom accent (Art Basel terracotta) is not pulled back to the preset's second colour.
+  function imChroma_(hex) {
+    var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+    return (Math.max.apply(null, c) - Math.min.apply(null, c)) / 255;
+  }
+  function imMixHex_(a, b, t) {
+    var x = [1, 3, 5].map(function (i) { return parseInt(a.substr(i, 2), 16); });
+    var y = [1, 3, 5].map(function (i) { return parseInt(b.substr(i, 2), 16); });
+    return '#' + x.map(function (v, i) {
+      var s = Math.round(Math.max(0, Math.min(255, v + (y[i] - v) * t))).toString(16);
+      return (s.length < 2 ? '0' : '') + s;
+    }).join('').toUpperCase();
+  }
+  function imSculpturePalette_(t) {
+    t = t && t.bg ? t : imResolveTheme_('classic');
+    var accentC = imChroma_(t.accent), secondC = imChroma_(t.second);
+    var light = imContrast_(t.bg, '#000000') > 10;
+    var hi = accentC >= 0.18 ? t.accent : (secondC >= 0.18 ? t.second : t.accent);
+    var edge = (!light && hi === t.accent && secondC >= 0.18) ? t.second : hi;
+    return {
+      shadow: light ? '#0A0908' : imMixHex_(t.bg, '#000000', 0.42),
+      body: light ? '#2A2826' : imMixHex_(t.bg, hi, 0.22),
+      lift: imMixHex_(light ? '#2A2826' : imMixHex_(t.bg, hi, 0.22), hi, light ? 0.55 : 0.62),
+      highlight: hi,
+      hot: imMixHex_(edge, '#FFF4E4', light ? 0.62 : 0.5)
+    };
+  }
+
   // Up to four { role, name } pairs; rows without a name are dropped. Never returns an empty-name entry.
   function imNormalizeLineup_(raw) {
     var out = [];
@@ -189,7 +220,7 @@
   function imNormalizeCachedTheme_(theme) {
     if (theme == null) return null;
     var bg = imHex_(theme.bg), accent = imHex_(theme.accent), text = imHex_(theme.text), second = imHex_(theme.second);
-    if (!theme.name || theme.name === 'classic' || !bg || !accent || !text || !second) return undefined;
+    if (!theme.name || !bg || !accent || !text || !second) return undefined;
     return { name: String(theme.name), bg: bg, accent: accent, text: text, second: second };
   }
   // What the head script paints before the sheet answers. A saved theme is used only for the same night.
@@ -201,16 +232,12 @@
     if (phase === 'locked') return { mode: 'lock', theme: null };
     return { mode: 'pending', theme: null };
   }
-  var IM_THEME_PROPS = ['--plum-900', '--plum-800', '--plum-700', '--cream', '--cream-dim', '--pink', '--emerald', '--line', '--line-soft', '--pink-hover', '--tint-a', '--tint-b'];
-  // Same tokens app.js used to write. Safe to call before <body> exists.
+  // Tokens for the page and the sculpture wash. Safe to call before <body> exists.
+  // Every theme, including Classic, is painted from its resolved colours. There is no raw-video theme.
   function imPaintTheme_(el, t) {
     if (!el) return;
-    function clear() {
-      IM_THEME_PROPS.forEach(function (k) { el.style.removeProperty(k); });
-      el.removeAttribute('data-theme');
-      if (el.getAttribute('data-sculpture') !== 'map') el.removeAttribute('data-sculpture');
-    }
-    if (!t || t.name === 'classic') { clear(); return; }
+    if (!t || !t.bg) t = imResolveTheme_('classic');
+    var pal = imSculpturePalette_(t);
     var hoverBase = imMix_(t.accent, '#FFFFFF', 0.18);
     el.style.setProperty('--plum-900', t.bg);
     el.style.setProperty('--plum-800', imMix_(t.bg, t.text, 0.05));
@@ -218,20 +245,15 @@
     el.style.setProperty('--cream', t.text);
     el.style.setProperty('--cream-dim', imRgba_(t.text, 0.72));
     el.style.setProperty('--pink', t.accent);
+    // A light theme whose accent is a real colour (Art Basel) uses that accent for small text too.
+    // The preset second colour would still be all-white's green.
     el.style.setProperty('--emerald', imSculptureLut_(t) ? t.accent : t.second);
     el.style.setProperty('--line', imRgba_(t.accent, 0.38));
     el.style.setProperty('--line-soft', imRgba_(t.text, 0.16));
     el.style.setProperty('--pink-hover', imMix_(t.accent, imContrast_(t.bg, hoverBase) >= 4.5 ? '#FFFFFF' : t.bg, 0.18));
-    var light = imContrast_(t.bg, '#000000') > 10;
-    if (imSculptureLut_(t)) {
-      el.style.setProperty('--tint-a', t.accent);
-      el.style.setProperty('--tint-b', t.accent);
-      if (el.getAttribute('data-sculpture') !== 'map') el.setAttribute('data-sculpture', 'lut');
-    } else {
-      el.style.setProperty('--tint-a', light ? t.second : t.accent);
-      el.style.setProperty('--tint-b', t.second);
-      if (el.getAttribute('data-sculpture') === 'lut') el.removeAttribute('data-sculpture');
-    }
+    el.style.setProperty('--tint-a', pal.highlight);
+    el.style.setProperty('--tint-b', pal.hot);
+    if (el.getAttribute('data-sculpture') !== 'map') el.setAttribute('data-sculpture', 'lut');
     el.setAttribute('data-theme', t.name);
     if (typeof document !== 'undefined') {
       var meta = document.getElementById('theme-color');
@@ -246,7 +268,7 @@
     // Lineup reveal
     phase: function (date, ev, revealOverride) { return imPhase_(nyParts(date || new Date()), ev, revealOverride); },
     phaseParts: imPhase_, revealLabel: imRevealLabel_, theme: imResolveTheme_, themes: IM_THEMES, lineup: imNormalizeLineup_, contrast: imContrast_,
-    sculptureLut: imSculptureLut_, paintTheme: imPaintTheme_, firstPaint: imFirstPaint_,
+    sculptureLut: imSculptureLut_, sculpturePalette: imSculpturePalette_, paintTheme: imPaintTheme_, firstPaint: imFirstPaint_,
     // Miami wall-clock 'YYYY-MM-DD HH:mm' → the real instant (DST-safe: tries both offsets).
     instant: function (key) {
       var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(key || '');

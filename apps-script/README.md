@@ -54,9 +54,11 @@ Columns are found by their header text, so keep those header names as they are.
   `{ ok: false, error: 'locked', message: 'RSVP opens Wednesday 12PM ET' }` (the day and time follow the actual
   reveal, including an override), so the hidden form can't be bypassed.
 - `GET ?action=event` returns `phase` (`locked` / `reveal` / `skip`), `revealAt` (the instant, for the countdown),
-  the week's `theme` (colours only; allowed during the countdown), `edition` (an optional tag, allowed during the
-  countdown; blank when the row has none), and `lineup` names **only** when the server's
-  Miami time is past the reveal, or with a valid preview key.
+  the week's `theme` (resolved colours, Classic when that week has no row; allowed during the countdown),
+  `sculpture` (shadow, body, lift, highlight, hot — the same stops the site uses to recolor the chrome),
+  `edition` (an optional tag, allowed during the countdown; blank when the row has none), and `lineup` names
+  **only** when the server's Miami time is past the reveal, or with a valid preview key.
+  `theme` and `sculpture` are the colours a weekly social image should reuse. Unreadable overrides are already swapped.
 - **Preview before the reveal:** edit the key inside `setPreviewKey` (8+ characters), run it once, then open
   `https://industrymondays.com/?preview=reveal&key=<key>`. The key is stored in Script Properties, not in the site.
 - Confirmation and reminder emails include the edition tag when that event's Lineups row has one.

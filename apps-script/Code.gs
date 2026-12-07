@@ -326,6 +326,37 @@ function imResolveTheme_(name, over) {
   return t;
 }
 
+// One sculpture palette for every theme, including Classic and sheet colour overrides.
+// Highlight is the accent when it actually has a hue; otherwise the second colour (all-white's near-black accent).
+// On a dark theme the brightest edge takes the second colour. On a light theme it stays a light of the accent,
+// so a custom accent (Art Basel terracotta) is not pulled back to the preset's second colour.
+function imChroma_(hex) {
+  var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+  return (Math.max.apply(null, c) - Math.min.apply(null, c)) / 255;
+}
+function imMixHex_(a, b, t) {
+  var x = [1, 3, 5].map(function (i) { return parseInt(a.substr(i, 2), 16); });
+  var y = [1, 3, 5].map(function (i) { return parseInt(b.substr(i, 2), 16); });
+  return '#' + x.map(function (v, i) {
+    var s = Math.round(Math.max(0, Math.min(255, v + (y[i] - v) * t))).toString(16);
+    return (s.length < 2 ? '0' : '') + s;
+  }).join('').toUpperCase();
+}
+function imSculpturePalette_(t) {
+  t = t && t.bg ? t : imResolveTheme_('classic');
+  var accentC = imChroma_(t.accent), secondC = imChroma_(t.second);
+  var light = imContrast_(t.bg, '#000000') > 10;
+  var hi = accentC >= 0.18 ? t.accent : (secondC >= 0.18 ? t.second : t.accent);
+  var edge = (!light && hi === t.accent && secondC >= 0.18) ? t.second : hi;
+  return {
+    shadow: light ? '#0A0908' : imMixHex_(t.bg, '#000000', 0.42),
+    body: light ? '#2A2826' : imMixHex_(t.bg, hi, 0.22),
+    lift: imMixHex_(light ? '#2A2826' : imMixHex_(t.bg, hi, 0.22), hi, light ? 0.55 : 0.62),
+    highlight: hi,
+    hot: imMixHex_(edge, '#FFF4E4', light ? 0.62 : 0.5)
+  };
+}
+
 // Up to four { role, name } pairs; rows without a name are dropped. Never returns an empty-name entry.
 function imNormalizeLineup_(raw) {
   var out = [];
@@ -432,6 +463,9 @@ function doGet(e) {
   if (p.action === 'event') {
     var st = currentState_(), ev = st.ev, s = ev.settings, preview = previewOk_(p);
     var open = st.phase === 'reveal' || preview;
+    // Always the resolved colours (Classic when the week has no row), plus the sculpture stops derived from them.
+    // A weekly social image can read theme + sculpture and skip re-implementing the contrast rules.
+    var theme = st.row ? st.row.theme : imResolveTheme_('classic');
     return json_({
       ok: true, now: new Date().toISOString(),
       settings: { venue: s.venue, address: s.address, time: s.time, overrideDate: s.overrideDate, skip: s.skip ? 'Yes' : 'No', note: s.note },
@@ -439,7 +473,8 @@ function doGet(e) {
       phase: preview && st.phase === 'locked' ? 'reveal' : st.phase,
       preview: preview,
       revealAt: st.revealAt ? st.revealAt.toISOString() : null,
-      theme: st.row ? st.row.theme : null,
+      theme: theme,
+      sculpture: imSculpturePalette_(theme),
       edition: st.row && st.row.edition ? st.row.edition : '',
       lineup: open && st.row ? st.row.lineup : []
     });

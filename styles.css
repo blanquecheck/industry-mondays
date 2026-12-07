@@ -61,10 +61,8 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
 .hero > *, .night > *, .signup > * { min-width: 0; }
 .hero-media { border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 5; max-height: 40vh; width: 100%; background: var(--plum-800); }
 .hero-media video { width: 100%; height: 100%; object-fit: cover; }
-/* Themed weeks: the chrome sculpture takes the flyer colours. Monochrome first (keeps every highlight and shadow),
-   then the theme's accent → second colour laid over it in 'color' blend, so only the hue changes.
-   A light theme with a chromatic accent (Art Basel) sets both tints to that accent, so the wash is never the
-   preset's second colour, then app.js covers it with a luminance map (black → graphite → accent → warm light). */
+/* Every theme, including Classic, recolours the sculpture from its resolved palette (highlight → hot).
+   The canvas luminance map is the real result. This wash only shows if that map cannot start. */
 .hero-media { position: relative; }
 html[data-theme] .hero-media video { filter: grayscale(1) contrast(1.08); }
 html[data-theme] .hero-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;

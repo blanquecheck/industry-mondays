@@ -232,10 +232,27 @@ test('paintTheme: Art Basel tokens before paint, classic clears back to the styl
   site.paintTheme(el, site.theme('red-gold'));
   assert.equal(el.style.props['--plum-900'], '#1C0708');
   assert.equal(el.style.props['--tint-a'], '#E9B949');
-  assert.equal(el.attrs['data-sculpture'], undefined);
+  assert.equal(el.attrs['data-sculpture'], 'lut');
   site.paintTheme(el, null);
-  assert.equal(el.style.props['--plum-900'], undefined);
-  assert.equal(el.attrs['data-theme'], undefined);
+  assert.equal(el.style.props['--plum-900'], '#12061A');
+  assert.equal(el.style.props['--tint-a'], '#FF6BD0');
+  assert.equal(el.attrs['data-theme'], 'classic');
+});
+test('Sculpture palette is the resolved theme for every preset and a custom accent', () => {
+  for (const name of Object.keys(site.themes)) {
+    const t = site.theme(name);
+    const p = site.sculpturePalette(t);
+    assert.ok(p.highlight === t.accent || p.highlight === t.second, name + ' ' + p.highlight);
+    assert.deepEqual({ ...p }, { ...gsCtx.imSculpturePalette_(gsCtx.imResolveTheme_(name)) });
+  }
+  const art = site.theme('all-white', { background: '#F6F4EF', accent: '#CA3E2E', text: '#141414' });
+  const pal = site.sculpturePalette(art);
+  assert.equal(pal.highlight, '#CA3E2E');
+  assert.ok(parseInt(pal.hot.slice(1, 3), 16) > parseInt(pal.hot.slice(3, 5), 16), pal.hot);
+  assert.equal(site.sculpturePalette(site.theme('all-white')).highlight, '#1D6B4C');
+  assert.equal(site.sculpturePalette(site.theme('black-chrome')).highlight, '#D7DBE0');
+  const custom = site.theme('neon-green', { accent: '#E8FF47' });
+  assert.equal(site.sculpturePalette(custom).highlight, '#E8FF47');
 });
 test('Sculpture map: only a light theme with a chromatic accent (Art Basel), never a preset', () => {
   assert.equal(site.sculptureLut(site.theme('all-white', { background: '#F6F4EF', accent: '#CA3E2E', text: '#141414' })), true);
