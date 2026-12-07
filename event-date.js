@@ -160,6 +160,16 @@
     return { y: +o.year, m: +o.month, d: +o.day, hh: (+o.hour) % 24, mi: +o.minute };
   }
 
+  function imAccentChroma_(hex) {
+    var c = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+    return (Math.max.apply(null, c) - Math.min.apply(null, c)) / 255;
+  }
+  // Light ground + a chromatic accent (Art Basel terracotta on all-white): the sculpture is a luminance
+  // map of that accent. A near-black accent, which is the all-white preset, stays on the second-colour wash.
+  function imSculptureLut_(t) {
+    return !!(t && imContrast_(t.bg, '#000000') > 10 && imAccentChroma_(t.accent) >= 0.25 && imContrast_(t.accent, '#000000') >= 2.5);
+  }
+
   root.IMEvent = {
     TZ: IM_TZ, DEFAULTS: IM_DEFAULTS, nyParts: nyParts,
     resolve: function (date, settings) { return imResolveEvent_(nyParts(date || new Date()), settings); },
@@ -167,6 +177,7 @@
     // Lineup reveal
     phase: function (date, ev, revealOverride) { return imPhase_(nyParts(date || new Date()), ev, revealOverride); },
     phaseParts: imPhase_, revealLabel: imRevealLabel_, theme: imResolveTheme_, themes: IM_THEMES, lineup: imNormalizeLineup_, contrast: imContrast_,
+    sculptureLut: imSculptureLut_,
     // Miami wall-clock 'YYYY-MM-DD HH:mm' → the real instant (DST-safe: tries both offsets).
     instant: function (key) {
       var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(key || '');

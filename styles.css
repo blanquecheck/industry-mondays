@@ -62,11 +62,15 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
 .hero-media { border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 5; max-height: 40vh; width: 100%; background: var(--plum-800); }
 .hero-media video { width: 100%; height: 100%; object-fit: cover; }
 /* Themed weeks: the chrome sculpture takes the flyer colours. Monochrome first (keeps every highlight and shadow),
-   then the theme's accent → second colour laid over it in 'color' blend, so only the hue changes. */
+   then the theme's accent → second colour laid over it in 'color' blend, so only the hue changes.
+   A light theme with a chromatic accent (Art Basel) sets both tints to that accent, so the wash is never the
+   preset's second colour, then app.js covers it with a luminance map (black → graphite → accent → warm light). */
 .hero-media { position: relative; }
 html[data-theme] .hero-media video { filter: grayscale(1) contrast(1.08); }
 html[data-theme] .hero-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
   background: linear-gradient(135deg, var(--tint-a), var(--tint-b)); }
+.hero-media canvas.sculpture-map { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+html[data-sculpture="map"] .hero-media::after { content: none; }
 .kicker { color: var(--pink); }
 .hero-copy { container-type: inline-size; }
 .edition-tag { color: var(--pink); letter-spacing: 0.24em; margin: 0 0 2px; }

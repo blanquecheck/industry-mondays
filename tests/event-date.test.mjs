@@ -202,6 +202,12 @@ test('Themes: every preset is readable (text, accent, second colour, and the but
     assert.ok(site.contrast(t.bg, t.accent) >= 4.5, `${name} button`);
   }
 });
+test('Sculpture map: only a light theme with a chromatic accent (Art Basel), never a preset', () => {
+  assert.equal(site.sculptureLut(site.theme('all-white', { background: '#F6F4EF', accent: '#CA3E2E', text: '#141414' })), true);
+  for (const name of Object.keys(site.themes)) assert.equal(site.sculptureLut(site.theme(name)), false, name);
+  assert.equal(site.sculptureLut(site.theme('red-gold', { background: '#1C0708', accent: '#E9B949' })), false);
+  assert.equal(site.sculptureLut(null), false);
+});
 test('Themes: overrides apply; unreadable ones fall back; unknown names → classic', () => {
   assert.equal(site.theme('Red Gold', { background: '#000', accent: 'ff0000' }).accent, '#FF0000');
   const bad = site.theme('all-white', { text: '#FAFAFA' });
