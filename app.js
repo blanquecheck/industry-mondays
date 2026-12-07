@@ -138,15 +138,15 @@
   function paintSculpture(source) {
     const sw0 = source.videoWidth || source.naturalWidth, sh0 = source.videoHeight || source.naturalHeight;
     const box = sculptureCanvas.parentElement.getBoundingClientRect();
-    if (!sw0 || !sh0 || box.width < 2 || box.height < 2) return;
+    if (!sw0 || !sh0 || box.width < 2 || box.height < 2) return false;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cw = Math.round(box.width * dpr), ch = Math.round(box.height * dpr);
     if (sculptureCanvas.width !== cw || sculptureCanvas.height !== ch) { sculptureCanvas.width = cw; sculptureCanvas.height = ch; }
     const va = sw0 / sh0, ca = cw / ch;
     let sx = 0, sy = 0, sw = sw0, sh = sh0;
     if (va > ca) { sw = sh0 * ca; sx = (sw0 - sw) / 2; } else { sh = sw0 / ca; sy = (sh0 - sh) / 2; }
-    try { sculptureCtx.drawImage(source, sx, sy, sw, sh, 0, 0, cw, ch); } catch (e) { return; }
-    let img; try { img = sculptureCtx.getImageData(0, 0, cw, ch); } catch (e) { return; }
+    try { sculptureCtx.drawImage(source, sx, sy, sw, sh, 0, 0, cw, ch); } catch (e) { return false; }
+    let img; try { img = sculptureCtx.getImageData(0, 0, cw, ch); } catch (e) { return false; }
     const d = img.data, L = sculptureLut;
     let lit = 0;
     for (let i = 0; i < d.length; i += 4) {
@@ -155,21 +155,48 @@
       const o = y * 3;
       d[i] = L[o]; d[i + 1] = L[o + 1]; d[i + 2] = L[o + 2];
     }
-    if (lit < d.length) return;                       // a black frame: keep the accent wash instead of covering it
+    if (lit < d.length) return false;                 // a black frame: keep what is already drawn
     sculptureCtx.putImageData(img, 0, 0);
     if (!sculptureShown) { sculptureShown = true; root.setAttribute('data-sculpture', 'map'); sculptureCanvas.hidden = false; }
+    return true;
   }
-  function tickSculpture() {
-    if (!sculptureKey) return;
-    sculptureRaf = requestAnimationFrame(tickSculpture);
-    const video = document.querySelector('video.loop');
-    if (!video || !sculptureCtx) return;
-    if (video.readyState >= 2 && !(sculptureShown && video.currentTime === sculptureTime)) {
-      sculptureTime = video.currentTime;
-      paintSculpture(video);
+  // iOS will not autoplay a video that started visibility:hidden, and it will not
+  // keep feeding frames to a canvas unless we ask it to play. Muted + inline is allowed without a tap.
+  function kickVideo(video) {
+    if (!video || reduceMotion) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    if (!video.paused) return;
+    const pending = video.play();
+    if (pending && pending.catch) pending.catch(() => {});
+  }
+  function armSculpture(video, key) {
+    const draw = () => {
+      if (sculptureKey !== key || reduceMotion) return;
+      if (video.readyState >= 2 && video.currentTime !== sculptureTime) {
+        if (paintSculpture(video)) sculptureTime = video.currentTime;
+      } else if (!sculptureShown && sculpturePoster && sculpturePoster.naturalWidth) paintSculpture(sculpturePoster);
+    };
+    // New frames from the decoder, and a fallback clock for browsers without that callback.
+    if (video.requestVideoFrameCallback) {
+      const onFrame = () => {
+        if (sculptureKey !== key || reduceMotion) return;
+        draw();
+        video.requestVideoFrameCallback(onFrame);
+      };
+      video.requestVideoFrameCallback(onFrame);
     }
-    // A not-yet-decoded video frame is black. The poster is the same sculpture, so use it until a real frame lands.
-    if (!sculptureShown && sculpturePoster && sculpturePoster.naturalWidth) paintSculpture(sculpturePoster);
+    const pump = () => {
+      if (sculptureKey !== key) return;
+      sculptureRaf = requestAnimationFrame(pump);
+      if (reduceMotion) return;
+      kickVideo(video);
+      draw();
+    };
+    pump();
   }
   function syncSculpture(theme) {
     const pal = theme && IMEvent.sculpturePalette ? IMEvent.sculpturePalette(theme) : null;
@@ -200,7 +227,15 @@
     sculpturePoster = new Image();
     sculpturePoster.onload = () => { if (sculptureKey === key && !sculptureShown) paintSculpture(sculpturePoster); };
     sculpturePoster.src = video.poster || video.getAttribute('poster') || '';
-    sculptureRaf = requestAnimationFrame(tickSculpture);
+    if (reduceMotion) {
+      video.removeAttribute('autoplay');
+      video.pause();
+      if (sculpturePoster.complete && sculpturePoster.naturalWidth) paintSculpture(sculpturePoster);
+      return;
+    }
+    kickVideo(video);
+    video.addEventListener('loadeddata', () => kickVideo(video));
+    armSculpture(video, key);
   }
 
   function paletteKey(theme) {
@@ -364,9 +399,7 @@
     });
   }
 
-  // Pause the background loop for people who ask for less motion.
-  const video = document.querySelector('video.loop');
-  if (video && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { video.removeAttribute('autoplay'); video.pause(); }
+  // People who ask for less motion get one still frame. The loop above already honours that.
 
   // Keep a referral code from links like ?ref=maria for the whole visit.
   try { if (q.get('ref')) sessionStorage.setItem('im_ref', q.get('ref')); } catch (e) {}

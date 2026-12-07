@@ -69,8 +69,10 @@ html[data-theme] .hero-media::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(135deg, var(--tint-a), var(--tint-b)); }
 .hero-media canvas.sculpture-map { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 html[data-sculpture="map"] .hero-media::after { content: none; }
-/* The map isn't drawn yet. Cover the raw sculpture so Classic pink/teal never shows under a saved theme. */
-html[data-sculpture="lut"] .hero-media video,
+/* Hide the uncolored file without visibility:hidden. iOS Safari will not decode a
+   visibility:hidden video, so the canvas stays stuck on the poster. A faint video stays
+   in the render tree under the canvas and keeps producing frames. */
+html[data-sculpture] .hero-media video { opacity: 0.02; }
 html[data-sculpture="lut"] .hero-media::after { visibility: hidden; }
 /* No theme for this night yet: a flat hold, not the Classic palette, until the sheet answers.
    The countdown is the whole page while locked, so it is never held. */
