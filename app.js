@@ -82,6 +82,112 @@
   const mix = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v + (y[i] - v) * t)); };
   const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`; };
 
+  // Luminance map for a light theme whose accent is a real colour (Art Basel #CA3E2E on all-white).
+  // Stops: near-black, graphite, the accent, then a warm light of that accent (terracotta → copper).
+  // The same curve is applied to every video frame, so the shapes stay the sculpture's own.
+  function buildSculptureLut(accent) {
+    const a = hexRgb(accent);
+    const toward = (hex, t) => hexRgb(hex).map((v, i) => Math.round(v + (a[i] - v) * t));
+    const lighten = (hex, t) => a.map((v, i) => Math.round(v + (hexRgb(hex)[i] - v) * t));
+    // Darks stay neutral graphite. The accent enters on the lit edges; the hottest edge is a warm light of it.
+    const stops = [
+      [0.00, hexRgb('#090908')],
+      [0.20, hexRgb('#222120')],
+      [0.40, hexRgb('#3A3836')],
+      [0.58, toward('#4A4744', 0.45)],
+      [0.74, a.slice()],
+      [0.88, lighten('#FFBA78', 0.58)],
+      [1.00, lighten('#FFDCB4', 0.78)],
+    ];
+    const lut = new Uint8Array(256 * 3);
+    for (let i = 0; i < 256; i++) {
+      const y = i / 255;
+      let col = stops[stops.length - 1][1];
+      if (y <= stops[0][0]) col = stops[0][1];
+      else for (let s = 0; s < stops.length - 1; s++) {
+        const p = stops[s], n = stops[s + 1];
+        if (y <= n[0]) {
+          const u = (y - p[0]) / (n[0] - p[0]);
+          col = p[1].map((v, k) => Math.round(v + (n[1][k] - v) * u));
+          break;
+        }
+      }
+      lut[i * 3] = col[0]; lut[i * 3 + 1] = col[1]; lut[i * 3 + 2] = col[2];
+    }
+    return lut;
+  }
+
+  // Draws the mapped sculpture over the video. Until the first real frame, the CSS wash (both tints = accent)
+  // is showing, so the hero is never the preset's green. Other themes never start this.
+  let sculptureAccent = null, sculptureRaf = 0, sculptureCanvas = null, sculptureCtx = null;
+  let sculptureLut = null, sculptureShown = false, sculptureTime = -1, sculpturePoster = null;
+  function stopSculpture() {
+    sculptureAccent = null;
+    if (sculptureRaf) cancelAnimationFrame(sculptureRaf);
+    sculptureRaf = 0;
+    if (sculptureCanvas) sculptureCanvas.remove();
+    sculptureCanvas = sculptureCtx = sculptureLut = sculpturePoster = null;
+    sculptureShown = false; sculptureTime = -1;
+    if (root.getAttribute('data-sculpture') === 'map') root.removeAttribute('data-sculpture');
+  }
+  function paintSculpture(source) {
+    const sw0 = source.videoWidth || source.naturalWidth, sh0 = source.videoHeight || source.naturalHeight;
+    const box = sculptureCanvas.parentElement.getBoundingClientRect();
+    if (!sw0 || !sh0 || box.width < 2 || box.height < 2) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(box.width * dpr), ch = Math.round(box.height * dpr);
+    if (sculptureCanvas.width !== cw || sculptureCanvas.height !== ch) { sculptureCanvas.width = cw; sculptureCanvas.height = ch; }
+    const va = sw0 / sh0, ca = cw / ch;
+    let sx = 0, sy = 0, sw = sw0, sh = sh0;
+    if (va > ca) { sw = sh0 * ca; sx = (sw0 - sw) / 2; } else { sh = sw0 / ca; sy = (sh0 - sh) / 2; }
+    try { sculptureCtx.drawImage(source, sx, sy, sw, sh, 0, 0, cw, ch); } catch (e) { return; }
+    let img; try { img = sculptureCtx.getImageData(0, 0, cw, ch); } catch (e) { return; }
+    const d = img.data, L = sculptureLut;
+    let lit = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      lit += d[i] + d[i + 1] + d[i + 2];
+      const y = Math.min(255, (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) | 0);
+      const o = y * 3;
+      d[i] = L[o]; d[i + 1] = L[o + 1]; d[i + 2] = L[o + 2];
+    }
+    if (lit < d.length) return;                       // a black frame: keep the accent wash instead of covering it
+    sculptureCtx.putImageData(img, 0, 0);
+    if (!sculptureShown) { sculptureShown = true; root.setAttribute('data-sculpture', 'map'); sculptureCanvas.hidden = false; }
+  }
+  function tickSculpture() {
+    if (!sculptureAccent) return;
+    sculptureRaf = requestAnimationFrame(tickSculpture);
+    const video = document.querySelector('video.loop');
+    if (!video || !sculptureCtx) return;
+    if (video.readyState >= 2 && !(sculptureShown && video.currentTime === sculptureTime)) {
+      sculptureTime = video.currentTime;
+      paintSculpture(video);
+    }
+    // A not-yet-decoded video frame is black. The poster is the same sculpture, so use it until a real frame lands.
+    if (!sculptureShown && sculpturePoster && sculpturePoster.naturalWidth) paintSculpture(sculpturePoster);
+  }
+  function syncSculpture(accent) {
+    if (accent === sculptureAccent) return;
+    stopSculpture();
+    if (!accent) return;
+    const video = document.querySelector('video.loop');
+    const media = document.querySelector('.hero-media');
+    if (!video || !media) return;
+    sculptureAccent = accent;
+    sculptureLut = buildSculptureLut(accent);
+    sculptureCanvas = document.createElement('canvas');
+    sculptureCanvas.className = 'sculpture-map';
+    sculptureCanvas.hidden = true;
+    sculptureCanvas.setAttribute('aria-hidden', 'true');
+    media.appendChild(sculptureCanvas);
+    sculptureCtx = sculptureCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sculptureCtx) { stopSculpture(); return; }
+    sculpturePoster = new Image();
+    sculpturePoster.onload = () => { if (sculptureAccent === accent && !sculptureShown) paintSculpture(sculpturePoster); };
+    sculpturePoster.src = video.poster || video.getAttribute('poster') || '';
+    sculptureRaf = requestAnimationFrame(tickSculpture);
+  }
+
   function applyTheme(t) {
     t = t || IMEvent.theme('classic');
     const v = {
@@ -93,13 +199,28 @@
     if (t.name === 'classic') {                         // exactly the stylesheet, original sculpture colours
       Object.keys(v).forEach(k => root.style.removeProperty(k));
       root.removeAttribute('data-theme');
+      root.removeAttribute('data-sculpture');
+      syncSculpture(null);
     } else {
       Object.keys(v).forEach(k => root.style.setProperty(k, v[k]));
-      // The sculpture's tint: accent into second colour; on a light theme the accent is near-black, so use second.
-      const light = IMEvent.contrast(t.bg, '#000000') > 10;
-      root.style.setProperty('--tint-a', light ? t.second : t.accent);
-      root.style.setProperty('--tint-b', t.second);
-      root.setAttribute('data-theme', t.name);
+      // Accent → second for the wash. On a light theme the preset accent is near-black, so use second.
+      // A chromatic accent on that light ground (Art Basel) is mapped from the accent instead, never second.
+      const lut = IMEvent.sculptureLut && IMEvent.sculptureLut(t);
+      if (lut) {
+        root.style.setProperty('--tint-a', t.accent);
+        root.style.setProperty('--tint-b', t.accent);
+        root.style.setProperty('--emerald', t.accent);   // the preset's second colour is green; this week follows the accent
+        if (root.getAttribute('data-sculpture') !== 'map') root.setAttribute('data-sculpture', 'lut');
+        root.setAttribute('data-theme', t.name);
+        syncSculpture(t.accent);
+      } else {
+        const light = IMEvent.contrast(t.bg, '#000000') > 10;
+        root.style.setProperty('--tint-a', light ? t.second : t.accent);
+        root.style.setProperty('--tint-b', t.second);
+        root.removeAttribute('data-sculpture');
+        root.setAttribute('data-theme', t.name);
+        syncSculpture(null);
+      }
     }
     const meta = document.getElementById('theme-color'); if (meta) meta.content = t.bg;
   }
