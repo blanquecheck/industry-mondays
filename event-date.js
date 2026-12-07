@@ -170,6 +170,75 @@
     return !!(t && imContrast_(t.bg, '#000000') > 10 && imAccentChroma_(t.accent) >= 0.25 && imContrast_(t.accent, '#000000') >= 2.5);
   }
 
+  function imRgb_(hex) {
+    return [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+  }
+  function imByte_(n) {
+    var s = Math.round(Math.max(0, Math.min(255, n))).toString(16);
+    return (s.length < 2 ? '0' : '') + s;
+  }
+  function imMix_(a, b, t) {
+    var x = imRgb_(a), y = imRgb_(b);
+    return '#' + x.map(function (v, i) { return imByte_(v + (y[i] - v) * t); }).join('').toUpperCase();
+  }
+  function imRgba_(hex, a) {
+    var c = imRgb_(hex);
+    return 'rgba(' + c[0] + ', ' + c[1] + ', ' + c[2] + ', ' + a + ')';
+  }
+  // null theme = classic (the stylesheet). A bad cache entry is undefined so the caller can ignore it.
+  function imNormalizeCachedTheme_(theme) {
+    if (theme == null) return null;
+    var bg = imHex_(theme.bg), accent = imHex_(theme.accent), text = imHex_(theme.text), second = imHex_(theme.second);
+    if (!theme.name || theme.name === 'classic' || !bg || !accent || !text || !second) return undefined;
+    return { name: String(theme.name), bg: bg, accent: accent, text: text, second: second };
+  }
+  // What the head script paints before the sheet answers. A saved theme is used only for the same night.
+  function imFirstPaint_(saved, date, phase) {
+    if (saved && saved.date === date && saved.hasOwnProperty('theme')) {
+      var t = imNormalizeCachedTheme_(saved.theme);
+      if (t !== undefined) return { mode: 'cached', theme: t };
+    }
+    if (phase === 'locked') return { mode: 'lock', theme: null };
+    return { mode: 'pending', theme: null };
+  }
+  var IM_THEME_PROPS = ['--plum-900', '--plum-800', '--plum-700', '--cream', '--cream-dim', '--pink', '--emerald', '--line', '--line-soft', '--pink-hover', '--tint-a', '--tint-b'];
+  // Same tokens app.js used to write. Safe to call before <body> exists.
+  function imPaintTheme_(el, t) {
+    if (!el) return;
+    function clear() {
+      IM_THEME_PROPS.forEach(function (k) { el.style.removeProperty(k); });
+      el.removeAttribute('data-theme');
+      if (el.getAttribute('data-sculpture') !== 'map') el.removeAttribute('data-sculpture');
+    }
+    if (!t || t.name === 'classic') { clear(); return; }
+    var hoverBase = imMix_(t.accent, '#FFFFFF', 0.18);
+    el.style.setProperty('--plum-900', t.bg);
+    el.style.setProperty('--plum-800', imMix_(t.bg, t.text, 0.05));
+    el.style.setProperty('--plum-700', imMix_(t.bg, t.text, 0.1));
+    el.style.setProperty('--cream', t.text);
+    el.style.setProperty('--cream-dim', imRgba_(t.text, 0.72));
+    el.style.setProperty('--pink', t.accent);
+    el.style.setProperty('--emerald', imSculptureLut_(t) ? t.accent : t.second);
+    el.style.setProperty('--line', imRgba_(t.accent, 0.38));
+    el.style.setProperty('--line-soft', imRgba_(t.text, 0.16));
+    el.style.setProperty('--pink-hover', imMix_(t.accent, imContrast_(t.bg, hoverBase) >= 4.5 ? '#FFFFFF' : t.bg, 0.18));
+    var light = imContrast_(t.bg, '#000000') > 10;
+    if (imSculptureLut_(t)) {
+      el.style.setProperty('--tint-a', t.accent);
+      el.style.setProperty('--tint-b', t.accent);
+      if (el.getAttribute('data-sculpture') !== 'map') el.setAttribute('data-sculpture', 'lut');
+    } else {
+      el.style.setProperty('--tint-a', light ? t.second : t.accent);
+      el.style.setProperty('--tint-b', t.second);
+      if (el.getAttribute('data-sculpture') === 'lut') el.removeAttribute('data-sculpture');
+    }
+    el.setAttribute('data-theme', t.name);
+    if (typeof document !== 'undefined') {
+      var meta = document.getElementById('theme-color');
+      if (meta) meta.content = t.bg;
+    }
+  }
+
   root.IMEvent = {
     TZ: IM_TZ, DEFAULTS: IM_DEFAULTS, nyParts: nyParts,
     resolve: function (date, settings) { return imResolveEvent_(nyParts(date || new Date()), settings); },
@@ -177,7 +246,7 @@
     // Lineup reveal
     phase: function (date, ev, revealOverride) { return imPhase_(nyParts(date || new Date()), ev, revealOverride); },
     phaseParts: imPhase_, revealLabel: imRevealLabel_, theme: imResolveTheme_, themes: IM_THEMES, lineup: imNormalizeLineup_, contrast: imContrast_,
-    sculptureLut: imSculptureLut_,
+    sculptureLut: imSculptureLut_, paintTheme: imPaintTheme_, firstPaint: imFirstPaint_,
     // Miami wall-clock 'YYYY-MM-DD HH:mm' → the real instant (DST-safe: tries both offsets).
     instant: function (key) {
       var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(key || '');

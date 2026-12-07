@@ -202,6 +202,41 @@ test('Themes: every preset is readable (text, accent, second colour, and the but
     assert.ok(site.contrast(t.bg, t.accent) >= 4.5, `${name} button`);
   }
 });
+test('First paint: this night\'s saved theme, otherwise a hold, and the countdown is never held', () => {
+  const art = { name: 'all-white', bg: '#F6F4EF', accent: '#CA3E2E', text: '#141414', second: '#1D6B4C' };
+  const hit = site.firstPaint({ date: '2026-12-07', theme: art }, '2026-12-07', 'reveal');
+  assert.equal(hit.mode, 'cached');
+  assert.equal(hit.theme.accent, '#CA3E2E');
+  assert.equal(site.firstPaint({ date: '2026-12-07', theme: art }, '2026-12-07', 'locked').mode, 'cached');
+  assert.equal(site.firstPaint({ date: '2026-11-30', theme: art }, '2026-12-07', 'reveal').mode, 'pending');
+  assert.equal(site.firstPaint(null, '2026-12-07', 'reveal').mode, 'pending');
+  assert.equal(site.firstPaint(null, '2026-12-07', 'locked').mode, 'lock');
+  const classic = site.firstPaint({ date: '2026-12-07', theme: null }, '2026-12-07', 'reveal');
+  assert.equal(classic.mode, 'cached');
+  assert.equal(classic.theme, null);
+  assert.equal(site.firstPaint({ date: '2026-12-07', theme: { name: 'nope' } }, '2026-12-07', 'reveal').mode, 'pending');
+});
+test('paintTheme: Art Basel tokens before paint, classic clears back to the stylesheet', () => {
+  const el = {
+    style: { props: {}, setProperty(k, v) { this.props[k] = v; }, removeProperty(k) { delete this.props[k]; } },
+    attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] || null; }, removeAttribute(k) { delete this.attrs[k]; },
+  };
+  const art = site.theme('all-white', { background: '#F6F4EF', accent: '#CA3E2E', text: '#141414' });
+  site.paintTheme(el, art);
+  assert.equal(el.style.props['--plum-900'], '#F6F4EF');
+  assert.equal(el.style.props['--pink'], '#CA3E2E');
+  assert.equal(el.style.props['--emerald'], '#CA3E2E');
+  assert.equal(el.style.props['--tint-a'], '#CA3E2E');
+  assert.equal(el.attrs['data-theme'], 'all-white');
+  assert.equal(el.attrs['data-sculpture'], 'lut');
+  site.paintTheme(el, site.theme('red-gold'));
+  assert.equal(el.style.props['--plum-900'], '#1C0708');
+  assert.equal(el.style.props['--tint-a'], '#E9B949');
+  assert.equal(el.attrs['data-sculpture'], undefined);
+  site.paintTheme(el, null);
+  assert.equal(el.style.props['--plum-900'], undefined);
+  assert.equal(el.attrs['data-theme'], undefined);
+});
 test('Sculpture map: only a light theme with a chromatic accent (Art Basel), never a preset', () => {
   assert.equal(site.sculptureLut(site.theme('all-white', { background: '#F6F4EF', accent: '#CA3E2E', text: '#141414' })), true);
   for (const name of Object.keys(site.themes)) assert.equal(site.sculptureLut(site.theme(name)), false, name);

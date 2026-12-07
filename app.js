@@ -10,10 +10,19 @@
   // Settings tab (venue, time, override date, skip, note) arrives from the Apps Script web app and refines it.
   // If that call fails, the page keeps the automatic date and the last venue it saw.
   const SETTINGS_KEY = 'im_settings_v1';
+  const THEME_KEY = 'im_theme_v1';   // last sheet theme for one event date, so the next load doesn't paint Classic first
   const store = {
     get() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (e) { return null; } },
     set(v) { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(v)); } catch (e) {} },
   };
+  function readTheme() { try { return JSON.parse(localStorage.getItem(THEME_KEY) || 'null'); } catch (e) { return null; } }
+  function rememberTheme(date, theme) {
+    if (!date) return;
+    const t = theme && theme.name && theme.name !== 'classic'
+      ? { name: theme.name, bg: theme.bg, accent: theme.accent, text: theme.text, second: theme.second }
+      : null;
+    try { localStorage.setItem(THEME_KEY, JSON.stringify({ date: date, theme: t })); } catch (e) {}
+  }
   let current = null;   // the last resolved event, used by the confirmation screen
 
   const setText = (key, text) => document.querySelectorAll(`[data-im="${key}"]`).forEach(el => { el.textContent = text; });
@@ -181,7 +190,15 @@
     sculptureCanvas.setAttribute('aria-hidden', 'true');
     media.appendChild(sculptureCanvas);
     sculptureCtx = sculptureCanvas.getContext('2d', { willReadFrequently: true });
-    if (!sculptureCtx) { stopSculpture(); return; }
+    if (!sculptureCtx) {
+      stopSculpture();
+      if (root.getAttribute('data-sculpture') === 'lut') root.removeAttribute('data-sculpture');
+      return;
+    }
+    // If a frame never arrives, show the accent wash rather than an empty well.
+    setTimeout(() => {
+      if (sculptureAccent === accent && !sculptureShown && root.getAttribute('data-sculpture') === 'lut') root.removeAttribute('data-sculpture');
+    }, 2500);
     sculpturePoster = new Image();
     sculpturePoster.onload = () => { if (sculptureAccent === accent && !sculptureShown) paintSculpture(sculpturePoster); };
     sculpturePoster.src = video.poster || video.getAttribute('poster') || '';
@@ -190,39 +207,12 @@
 
   function applyTheme(t) {
     t = t || IMEvent.theme('classic');
-    const v = {
-      '--plum-900': t.bg, '--plum-800': mix(t.bg, t.text, 0.05), '--plum-700': mix(t.bg, t.text, 0.1),
-      '--cream': t.text, '--cream-dim': rgba(t.text, 0.72), '--pink': t.accent, '--emerald': t.second,
-      '--line': rgba(t.accent, 0.38), '--line-soft': rgba(t.text, 0.16),
-      '--pink-hover': mix(t.accent, IMEvent.contrast(t.bg, mix(t.accent, '#FFFFFF', 0.18)) >= 4.5 ? '#FFFFFF' : t.bg, 0.18),
-    };
-    if (t.name === 'classic') {                         // exactly the stylesheet, original sculpture colours
-      Object.keys(v).forEach(k => root.style.removeProperty(k));
-      root.removeAttribute('data-theme');
-      root.removeAttribute('data-sculpture');
-      syncSculpture(null);
-    } else {
-      Object.keys(v).forEach(k => root.style.setProperty(k, v[k]));
-      // Accent → second for the wash. On a light theme the preset accent is near-black, so use second.
-      // A chromatic accent on that light ground (Art Basel) is mapped from the accent instead, never second.
-      const lut = IMEvent.sculptureLut && IMEvent.sculptureLut(t);
-      if (lut) {
-        root.style.setProperty('--tint-a', t.accent);
-        root.style.setProperty('--tint-b', t.accent);
-        root.style.setProperty('--emerald', t.accent);   // the preset's second colour is green; this week follows the accent
-        if (root.getAttribute('data-sculpture') !== 'map') root.setAttribute('data-sculpture', 'lut');
-        root.setAttribute('data-theme', t.name);
-        syncSculpture(t.accent);
-      } else {
-        const light = IMEvent.contrast(t.bg, '#000000') > 10;
-        root.style.setProperty('--tint-a', light ? t.second : t.accent);
-        root.style.setProperty('--tint-b', t.second);
-        root.removeAttribute('data-sculpture');
-        root.setAttribute('data-theme', t.name);
-        syncSculpture(null);
-      }
-    }
-    const meta = document.getElementById('theme-color'); if (meta) meta.content = t.bg;
+    // Tokens live in event-date.js so the head script can paint the same colours before the first frame.
+    if (IMEvent.paintTheme) IMEvent.paintTheme(root, t.name === 'classic' ? null : t);
+    root.removeAttribute('data-theme-pending');
+    syncSculpture(t.name !== 'classic' && IMEvent.sculptureLut && IMEvent.sculptureLut(t) ? t.accent : null);
+    const meta = document.getElementById('theme-color');
+    if (meta && !IMEvent.paintTheme) meta.content = t.bg;
   }
 
   // Lineup: 1–4 names, each shrunk until it fits its line (wraps only if even the smallest size can't fit).
@@ -331,14 +321,18 @@
 
   // Server answer → date/venue text, then lock or reveal.
   function apply(res) {
+    let shown = null;
     if (res.settings) {
       const settings = IMEvent.normalizeSettings(res.settings);
       store.set({ venue: settings.venue, address: settings.address, time: settings.time });
       // Prefer the server's clock, so a phone set to the wrong time still shows the right night.
       const now = res.now && !isNaN(Date.parse(res.now)) ? new Date(res.now) : new Date();
       if (res.now && !isNaN(Date.parse(res.now))) clockSkew = Date.parse(res.now) - Date.now();
-      render(IMEvent.resolve(now, settings));
+      shown = IMEvent.resolve(now, settings);
+      render(shown);
     }
+    const date = (res.event && res.event.date) || (shown && shown.date);
+    if (date) rememberTheme(date, res.theme || null);
     if (res.phase === 'locked' && res.revealAt) startLock(new Date(res.revealAt), res.theme, res.edition);
     else reveal(res);
   }
@@ -350,11 +344,21 @@
     try {
       const now = new Date(), ev = IMEvent.resolve(now, known), ph = IMEvent.phase(now, ev);
       render(ev);
-      if (ph.phase === 'locked') startLock(IMEvent.instant(ph.revealKey) || now, null);
+      const fp = IMEvent.firstPaint(readTheme(), ev.date, ph.phase);
+      if (ph.phase === 'locked') startLock(IMEvent.instant(ph.revealKey) || now, fp.mode === 'cached' ? fp.theme : null);
+      // Saved Art Basel (or any luminance-map theme): start the sculpture now, don't wait on the sheet.
+      else if (root.getAttribute('data-sculpture') === 'lut') {
+        const accent = getComputedStyle(root).getPropertyValue('--pink').trim();
+        if (accent) syncSculpture(accent);
+      }
     } catch (e) {}
     fetchEvent().then(res => {
       if (res) apply(res);
-      else if (!lock) reveal(null);   // no server: keep the automatic date, default theme, no lineup
+      else if (!lock) {
+        root.removeAttribute('data-theme-pending');
+        // A failed sheet keeps a theme we already painted for this night. Otherwise fall back to Classic.
+        if (root.getAttribute('data-theme-cached') !== '1') reveal(null);
+      }
     });
   }
 
