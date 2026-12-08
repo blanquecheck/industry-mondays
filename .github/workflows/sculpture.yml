@@ -1,0 +1,115 @@
+# Tuesday about 10:00 AM ET, after the Lineups colours are filled in (~9:00 AM ET).
+# 15:00 UTC is 10:00 AM EST and 11:00 AM EDT, so the run is always after 9:00 AM ET.
+#
+# Publishes straight to the branch GitHub Pages serves (main). The only files it may
+# add or update are under media/sculpture/. Any other path fails the job before the push.
+name: Weekly sculpture
+
+on:
+  schedule:
+    - cron: '0 15 * * 2'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Event Monday as YYYY-MM-DD. Blank uses the week the site is showing.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-sculpture
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Render this week's sculpture
+        env:
+          IM_PREVIEW_KEY: ${{ secrets.IM_PREVIEW_KEY }}
+          SCULPTURE_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SCULPTURE_DATE}" ]; then
+            node scripts/render-sculpture.mjs --from-api --date "$SCULPTURE_DATE"
+          else
+            node scripts/render-sculpture.mjs --from-api
+          fi
+
+      - name: Publish media/sculpture to main
+        env:
+          SCULPTURE_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SCULPTURE_DATE}" ]; then
+            DATE="$SCULPTURE_DATE"
+          else
+            DATE=$(ls -1 media/sculpture/*.json | sed 's#.*/##' | sed 's/\.json$//' | sort | tail -1)
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Stage only the weekly media. Then refuse to continue if anything else
+          # in the worktree changed, including untracked files outside that folder.
+          git add -- media/sculpture
+          blocked=""
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            path="${line:3}"
+            # A rename lists both sides. Both must stay inside media/sculpture/.
+            for path in ${path// -> /$'\n'}; do
+              path="${path%\"}"
+              path="${path#\"}"
+              case "$path" in
+                media/sculpture/*) ;;
+                *) blocked="${blocked}"$'\n'"${path}" ;;
+              esac
+            done
+          done < <(git status --porcelain -uall)
+          if [ -n "$blocked" ]; then
+            echo "Refusing to publish. This Action may only change files under media/sculpture/."
+            echo "Blocked paths:${blocked}"
+            exit 1
+          fi
+
+          staged=$(git diff --cached --name-only)
+          if [ -z "$staged" ]; then
+            echo "Sculpture for ${DATE} already matches main. Nothing to publish."
+            exit 0
+          fi
+          while IFS= read -r path; do
+            case "$path" in
+              media/sculpture/*) ;;
+              *)
+                echo "Refusing staged path outside media/sculpture/: ${path}"
+                exit 1
+                ;;
+            esac
+          done <<< "$staged"
+
+          git commit -m "Render the sculpture for ${DATE}"
+          git pull --rebase origin main
+
+          while IFS= read -r path; do
+            case "$path" in
+              media/sculpture/*) ;;
+              *)
+                echo "Refusing to push. Commit touches ${path}."
+                exit 1
+                ;;
+            esac
+          done < <(git diff --name-only HEAD^ HEAD)
+
+          git push origin HEAD:main

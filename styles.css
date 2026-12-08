@@ -74,6 +74,9 @@ html[data-sculpture="map"] .hero-media::after { content: none; }
    in the render tree under the canvas and keeps producing frames. */
 html[data-sculpture] .hero-media video { opacity: 0.02; }
 html[data-sculpture="lut"] .hero-media::after { visibility: hidden; }
+/* A pre-rendered week: the file is already in the theme colours. No canvas, no wash. */
+html[data-sculpture="file"] .hero-media video { opacity: 1; filter: none; }
+html[data-sculpture="file"] .hero-media::after { content: none; }
 /* No theme for this night yet: a flat hold, not the Classic palette, until the sheet answers.
    The countdown is the whole page while locked, so it is never held. */
 html[data-theme-pending]:not([data-phase="locked"]),

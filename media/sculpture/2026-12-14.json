@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-14",
+  "theme": {
+    "name": "classic",
+    "bg": "#0E1A2B",
+    "accent": "#F2A541",
+    "text": "#F4F1EA",
+    "second": "#3FD3A0"
+  },
+  "sculpture": {
+    "shadow": "#080F19",
+    "body": "#403930",
+    "lift": "#AE7C3B",
+    "highlight": "#F2A541",
+    "hot": "#9FE4C2"
+  }
+}

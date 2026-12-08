@@ -253,7 +253,8 @@
     el.style.setProperty('--pink-hover', imMix_(t.accent, imContrast_(t.bg, hoverBase) >= 4.5 ? '#FFFFFF' : t.bg, 0.18));
     el.style.setProperty('--tint-a', pal.highlight);
     el.style.setProperty('--tint-b', pal.hot);
-    if (el.getAttribute('data-sculpture') !== 'map') el.setAttribute('data-sculpture', 'lut');
+    var mode = el.getAttribute('data-sculpture');
+    if (mode !== 'map' && mode !== 'file') el.setAttribute('data-sculpture', 'lut');
     el.setAttribute('data-theme', t.name);
     if (typeof document !== 'undefined') {
       var meta = document.getElementById('theme-color');
