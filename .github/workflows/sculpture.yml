@@ -68,15 +68,15 @@ jobs:
           while IFS= read -r line; do
             [ -z "$line" ] && continue
             path="${line:3}"
-            case "$path" in
-              *" -> "*) path="${path##* -> }" ;;
-            esac
-            path="${path%\"}"
-            path="${path#\"}"
-            case "$path" in
-              media/sculpture/*) ;;
-              *) blocked="${blocked}"$'\n'"${path}" ;;
-            esac
+            # A rename lists both sides. Both must stay inside media/sculpture/.
+            for path in ${path// -> /$'\n'}; do
+              path="${path%\"}"
+              path="${path#\"}"
+              case "$path" in
+                media/sculpture/*) ;;
+                *) blocked="${blocked}"$'\n'"${path}" ;;
+              esac
+            done
           done < <(git status --porcelain -uall)
           if [ -n "$blocked" ]; then
             echo "Refusing to publish. This Action may only change files under media/sculpture/."
