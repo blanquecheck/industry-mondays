@@ -44,6 +44,12 @@ and a week with no override goes back to "Wed 12PM ET" on its own).
 8. That's it. You can fill several weeks ahead. If a week has no row, the site still opens at the default
    Wednesday noon with the date, venue and RSVP, just no lineup or edition tag.
 
+The hero plays `media/sculpture/<event date>.mp4` when that file is in the repo. A GitHub Action
+(Tuesdays, and the "Weekly sculpture" button) renders it from the Lineups colours and opens a pull
+request. Merging the pull request publishes the video. Until it is merged, the site recolours the
+loop in the browser, same as before. Set the repo secret `IM_PREVIEW_KEY` to the Apps Script preview
+key so Tuesday's run can read the colours before Wednesday's reveal.
+
 **Check it before the reveal:** open `https://industrymondays.com/?preview=reveal&key=YOUR-PREVIEW-KEY`. You'll see the
 reveal with a "Preview" tag. Only people with the key can see it; RSVP stays closed until the reveal. (The key is set
 once in Apps Script, see `apps-script/README.md`.)

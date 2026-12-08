@@ -242,13 +242,55 @@
     const pal = theme && IMEvent.sculpturePalette ? IMEvent.sculpturePalette(theme) : null;
     return pal ? [pal.shadow, pal.body, pal.lift, pal.highlight, pal.hot].join('|') : '';
   }
+  let heroDate = '';
+  let heroToken = 0;
+  // Play media/sculpture/<date>.mp4 when this week's render has been merged. Otherwise the canvas.
+  function chooseHero(date, theme) {
+    const video = document.querySelector('video.loop');
+    theme = theme && theme.bg ? theme : (window.IMEvent ? IMEvent.theme('classic') : null);
+    if (!video || !date || !theme) { if (theme) syncSculpture(theme); return; }
+    if (video.getAttribute('data-file') === date && root.getAttribute('data-sculpture') === 'file') return;
+    const token = ++heroToken;
+    heroDate = date;
+    const finish = (ok) => {
+      if (token !== heroToken) return;
+      video.removeEventListener('loadeddata', onOk);
+      video.removeEventListener('error', onBad);
+      if (ok) {
+        video.setAttribute('data-file', date);
+        stopSculpture();
+        root.setAttribute('data-sculpture', 'file');
+        if (reduceMotion) { video.removeAttribute('autoplay'); video.pause(); }
+        else kickVideo(video);
+      } else {
+        video.removeAttribute('src');
+        video.removeAttribute('data-file');
+        const poster = video.getAttribute('data-fallback-poster');
+        const src = video.getAttribute('data-fallback-src');
+        if (poster) video.poster = poster;
+        if (src) video.src = src;
+        syncSculpture(theme);
+      }
+    };
+    const onOk = () => finish(true);
+    const onBad = () => finish(false);
+    root.setAttribute('data-sculpture', 'lut');
+    stopSculpture();
+    video.addEventListener('loadeddata', onOk);
+    video.addEventListener('error', onBad);
+    video.poster = 'media/sculpture/' + date + '.jpg';
+    video.src = 'media/sculpture/' + date + '.mp4';
+    if (!reduceMotion) kickVideo(video);
+    setTimeout(() => { if (token === heroToken && root.getAttribute('data-sculpture') !== 'file') finish(false); }, 8000);
+  }
   function applyTheme(t) {
     t = t && t.bg ? t : IMEvent.theme('classic');
     const nextKey = paletteKey(t);
     if (IMEvent.paintTheme) IMEvent.paintTheme(root, t);
     if (nextKey !== sculptureKey && root.getAttribute('data-sculpture') === 'map') root.setAttribute('data-sculpture', 'lut');
     root.removeAttribute('data-theme-pending');
-    syncSculpture(t);
+    if (root.getAttribute('data-phase') === 'locked') return;
+    chooseHero(heroDate, t);
   }
 
   // Lineup: 1–4 names, each shrunk until it fits its line (wraps only if even the smallest size can't fit).
@@ -371,7 +413,7 @@
       render(shown);
     }
     const date = (res.event && res.event.date) || (shown && shown.date);
-    if (date) rememberTheme(date, res.theme || null);
+    if (date) { heroDate = date; rememberTheme(date, res.theme || null); }
     if (res.phase === 'locked' && res.revealAt) startLock(new Date(res.revealAt), res.theme, res.edition);
     else reveal(res);
   }
@@ -385,9 +427,9 @@
       render(ev);
       const fp = IMEvent.firstPaint(readTheme(), ev.date, ph.phase);
       const savedTheme = fp.mode === 'cached' ? (fp.theme || IMEvent.theme('classic')) : null;
+      heroDate = ev.date;
       if (ph.phase === 'locked') startLock(IMEvent.instant(ph.revealKey) || now, savedTheme);
-      // Saved theme: map the sculpture now, from the same palette, without waiting on the sheet.
-      else if (savedTheme) syncSculpture(savedTheme);
+      else chooseHero(ev.date, savedTheme || IMEvent.theme('classic'));
     } catch (e) {}
     fetchEvent().then(res => {
       if (res) apply(res);

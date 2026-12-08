@@ -1,0 +1,70 @@
+# Tuesday about 10:00 AM ET, after the Lineups colours are filled in (~9:00 AM ET).
+# 15:00 UTC is 10:00 AM EST and 11:00 AM EDT, so the run is always after 9:00 AM ET.
+# Opens a pull request with the video. Does not push to main. Jaraad merges it.
+name: Weekly sculpture
+
+on:
+  schedule:
+    - cron: '0 15 * * 2'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Event Monday as YYYY-MM-DD. Blank uses the week the site is showing.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Render this week's sculpture
+        env:
+          IM_PREVIEW_KEY: ${{ secrets.IM_PREVIEW_KEY }}
+          SCULPTURE_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SCULPTURE_DATE}" ]; then
+            node scripts/render-sculpture.mjs --from-api --date "$SCULPTURE_DATE"
+          else
+            node scripts/render-sculpture.mjs --from-api
+          fi
+
+      - name: Open a pull request with the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCULPTURE_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SCULPTURE_DATE}" ]; then
+            DATE="$SCULPTURE_DATE"
+          else
+            DATE=$(ls -1 media/sculpture/*.json | sed 's#.*/##' | sed 's/\.json$//' | sort | tail -1)
+          fi
+          if [ -z "$(git status --porcelain -- "media/sculpture/${DATE}."*)" ]; then
+            echo "Sculpture for $DATE already matches main. No pull request."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "sculpture/${DATE}"
+          git add "media/sculpture/${DATE}.mp4" "media/sculpture/${DATE}.jpg" "media/sculpture/${DATE}.json"
+          if [ -f "media/sculpture/${DATE}.webm" ]; then git add "media/sculpture/${DATE}.webm"; fi
+          git commit -m "Render the sculpture for ${DATE}"
+          git push --force-with-lease origin "sculpture/${DATE}"
+          if [ "$(gh pr list --head "sculpture/${DATE}" --state open --json number --jq 'length')" = "0" ]; then
+            gh pr create --base main --head "sculpture/${DATE}" \
+              --title "Sculpture for ${DATE}" \
+              --body "Pre-rendered hero for ${DATE}, from this week's Lineups colours. Merge to publish it. Until then the site keeps recoloring the loop in the browser."
+          else
+            echo "Pull request for sculpture/${DATE} is already open."
+          fi
